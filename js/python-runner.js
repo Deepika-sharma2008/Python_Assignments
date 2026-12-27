@@ -8,7 +8,9 @@ export async function loadPython() {
         return pyodideInstance;
     }
 
-    pyodideInstance = await loadPyodide();
+    pyodideInstance = await loadPyodide({
+        indexURL: "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/"
+    });
 
     return pyodideInstance;
 }
@@ -24,9 +26,7 @@ export async function runPythonCode(code, onOutput) {
         const pyodide = await loadPython();
 
         let output = "";
-        let errors = "";
 
-        // Capture print output
         pyodide.setStdout({
             batched: (text) => {
                 output += text + "\n";
@@ -34,24 +34,21 @@ export async function runPythonCode(code, onOutput) {
             }
         });
 
-        // Capture errors
         pyodide.setStderr({
             batched: (text) => {
-                errors += text + "\n";
+                output += "ERROR: " + text + "\n";
+                onOutput(output);
             }
         });
 
-        // Browser input() support
-        pyodide.globals.set("input", (message) => {
-
-            const userInput = window.prompt(
-                message || "Enter a value:"
-            );
-
-            return userInput === null ? "" : userInput;
+        // Support Python input()
+        pyodide.setStdin({
+            stdin: () => {
+                return window.prompt("Enter a value:") ?? "";
+            }
         });
 
-        // os.system("cls") is not supported in browser
+        // Browser does not support os.system("cls")
         const browserCode = code.replace(
             /^\s*os\.system\(["']cls["']\)\s*$/gm,
             "# Screen clear is not available in browser"
@@ -61,9 +58,7 @@ export async function runPythonCode(code, onOutput) {
 
         await pyodide.runPythonAsync(browserCode);
 
-        if (errors) {
-            onOutput(output + errors);
-        } else if (!output.trim()) {
+        if (!output.trim()) {
             onOutput("Program executed successfully.\nNo output generated.");
         } else {
             onOutput(output + "\nProgram executed successfully.");
